@@ -32,6 +32,20 @@ const USER_FIELDS = [
 ] as const;
 
 /**
+ * Records requested per field from ZenTao's `/user` "assigned to me" entry when
+ * the caller gives no limit. ZenTao's own default there is only 5.
+ */
+export const DEFAULT_MY_WORK_LIMIT = 100;
+
+/** Paging options for the "assigned to me" requests. */
+export interface MyWorkPaging {
+  /** Records per page (per field for `getMyWork`). */
+  limit?: number;
+  /** 1-based page number. */
+  page?: number;
+}
+
+/**
  * Client for communicating with the Zentao API.
  * Handles authentication, automatic token injection, session expiration retries,
  * and standard API requests for projects, executions, tasks, bugs, and attachments.
@@ -351,30 +365,46 @@ export class ZentaoClient {
   // ─── Public API ───────────────────────────────────────────────────────────────
 
   /**
+   * Builds the `/user` "assigned to me" URL.
+   *
+   * ZenTao's `/user` entry pages each requested field and returns only 5 records
+   * when no `limit` is sent, while `total` still reports the full count. Always
+   * send an explicit `limit` and `page` so callers get the whole list.
+   */
+  private myWorkUrl(fields: string, opts: MyWorkPaging = {}): string {
+    const limit = opts.limit ?? DEFAULT_MY_WORK_LIMIT;
+    const page = opts.page ?? 1;
+    return `/user?fields=${fields}&type=assignedTo&limit=${limit}&page=${page}`;
+  }
+
+  /**
    * Retrieves tasks and bugs assigned to the current user (my work).
    *
+   * @param opts Optional `limit` (records per field) and `page` (1-based).
    * @returns Resolves with the user's work items (tasks and bugs).
    */
-  public async getMyWork(): Promise<any> {
-    return this.get<any>('/user?fields=task,bug&type=assignedTo');
+  public async getMyWork(opts: MyWorkPaging = {}): Promise<any> {
+    return this.get<any>(this.myWorkUrl('task,bug', opts));
   }
 
   /**
    * Retrieves only the tasks assigned to the current user.
    *
+   * @param opts Optional `limit` (records per page) and `page` (1-based).
    * @returns Resolves with the user's assigned tasks.
    */
-  public async getMyTasks(): Promise<any> {
-    return this.get<any>('/user?fields=task&type=assignedTo');
+  public async getMyTasks(opts: MyWorkPaging = {}): Promise<any> {
+    return this.get<any>(this.myWorkUrl('task', opts));
   }
 
   /**
    * Retrieves only the bugs assigned to the current user.
    *
+   * @param opts Optional `limit` (records per page) and `page` (1-based).
    * @returns Resolves with the user's assigned bugs.
    */
-  public async getMyBugs(): Promise<any> {
-    return this.get<any>('/user?fields=bug&type=assignedTo');
+  public async getMyBugs(opts: MyWorkPaging = {}): Promise<any> {
+    return this.get<any>(this.myWorkUrl('bug', opts));
   }
 
   /**
