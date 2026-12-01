@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.9.4] - 2026-12-01
+
+### Fixed
+- return every assigned bug/task instead of ZenTao's default 5
+
+---
+
 ## [1.9.3] - 2026-11-10
 
 ### Added
