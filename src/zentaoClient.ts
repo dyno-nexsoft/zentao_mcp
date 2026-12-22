@@ -32,6 +32,20 @@ const USER_FIELDS = [
 ] as const;
 
 /**
+ * Records requested per field from ZenTao's `/user` "assigned to me" entry when
+ * the caller gives no limit. ZenTao's own default there is only 5.
+ */
+export const DEFAULT_MY_WORK_LIMIT = 100;
+
+/** Paging options for the "assigned to me" requests. */
+export interface MyWorkPaging {
+  /** Records per page (per field for `getMyWork`). */
+  limit?: number;
+  /** 1-based page number. */
+  page?: number;
+}
+
+/**
  * Client for communicating with the Zentao API.
  * Handles authentication, automatic token injection, session expiration retries,
  * and standard API requests for projects, executions, tasks, bugs, and attachments.
@@ -351,30 +365,46 @@ export class ZentaoClient {
   // ─── Public API ───────────────────────────────────────────────────────────────
 
   /**
+   * Builds the `/user` "assigned to me" URL.
+   *
+   * ZenTao's `/user` entry pages each requested field and returns only 5 records
+   * when no `limit` is sent, while `total` still reports the full count. Always
+   * send an explicit `limit` and `page` so callers get the whole list.
+   */
+  private myWorkUrl(fields: string, opts: MyWorkPaging = {}): string {
+    const limit = opts.limit ?? DEFAULT_MY_WORK_LIMIT;
+    const page = opts.page ?? 1;
+    return `/user?fields=${fields}&type=assignedTo&limit=${limit}&page=${page}`;
+  }
+
+  /**
    * Retrieves tasks and bugs assigned to the current user (my work).
    *
+   * @param opts Optional `limit` (records per field) and `page` (1-based).
    * @returns Resolves with the user's work items (tasks and bugs).
    */
-  public async getMyWork(): Promise<any> {
-    return this.get<any>('/user?fields=task,bug&type=assignedTo');
+  public async getMyWork(opts: MyWorkPaging = {}): Promise<any> {
+    return this.get<any>(this.myWorkUrl('task,bug', opts));
   }
 
   /**
    * Retrieves only the tasks assigned to the current user.
    *
+   * @param opts Optional `limit` (records per page) and `page` (1-based).
    * @returns Resolves with the user's assigned tasks.
    */
-  public async getMyTasks(): Promise<any> {
-    return this.get<any>('/user?fields=task&type=assignedTo');
+  public async getMyTasks(opts: MyWorkPaging = {}): Promise<any> {
+    return this.get<any>(this.myWorkUrl('task', opts));
   }
 
   /**
    * Retrieves only the bugs assigned to the current user.
    *
+   * @param opts Optional `limit` (records per page) and `page` (1-based).
    * @returns Resolves with the user's assigned bugs.
    */
-  public async getMyBugs(): Promise<any> {
-    return this.get<any>('/user?fields=bug&type=assignedTo');
+  public async getMyBugs(opts: MyWorkPaging = {}): Promise<any> {
+    return this.get<any>(this.myWorkUrl('bug', opts));
   }
 
   /**
@@ -549,11 +579,73 @@ export class ZentaoClient {
    * Updates bug status by calling the action endpoint.
    * 
    * @param bugId The ID of the bug.
-   * @param action The status transition action (e.g. 'resolve', 'close', 'activate').
+   * @param action The status transition action (e.g. 'confirm', 'resolve', 'close', 'activate').
    * @param payload The request body payload.
    */
   public async updateBugStatus(bugId: string | number, action: string, payload: any) {
     return this.post<any>(`/bugs/${bugId}/${action}`, payload);
+  }
+
+  /**
+   * Helper method to perform DELETE requests.
+   * Clears the cache to ensure subsequent GET requests fetch the updated state.
+   *
+   * @param url The API endpoint path.
+   * @returns The response data.
+   */
+  public async delete<T>(url: string): Promise<T> {
+    this.clearCache();
+    const res = await this.client.delete<T>(url);
+    return res.data;
+  }
+
+  /** Permanently deletes a task. */
+  public async deleteTask(taskId: string | number) {
+    return this.delete<any>(`/tasks/${taskId}`);
+  }
+
+  /** Permanently deletes a bug. */
+  public async deleteBug(bugId: string | number) {
+    return this.delete<any>(`/bugs/${bugId}`);
+  }
+
+  /**
+   * Logs effort against a task (hours spent and hours left).
+   *
+   * @param taskId The ID of the task.
+   * @param payload `{ consumed, left, date?, work? }`.
+   */
+  public async recordTaskEffort(taskId: string | number, payload: any) {
+    return this.post<any>(`/tasks/${taskId}/estimate`, payload);
+  }
+
+  /** Lists the products the account can see. */
+  public async listProducts(): Promise<any> {
+    return this.get<any>('/products');
+  }
+
+  /** Lists the projects the account can see. */
+  public async listProjects(): Promise<any> {
+    return this.get<any>('/projects');
+  }
+
+  /**
+   * Lists executions, optionally only those of one project.
+   *
+   * @param projectId Optional project ID to narrow the list.
+   */
+  public async listExecutions(projectId?: string | number): Promise<any> {
+    return this.get<any>(projectId === undefined ? '/executions' : `/projects/${projectId}/executions`);
+  }
+
+  /** Lists the users, so an account name can be found for assignment. */
+  public async listUsers(): Promise<any> {
+    return this.get<any>('/users');
+  }
+
+  /** Retrieves a document from the doc library, with its content and attachments. */
+  public async getDocDetails(docId: string | number): Promise<any> {
+    return this.get<any>(`/docs/${docId}`);
   }
 
   /**

@@ -36,6 +36,7 @@ process.env.ZENTAO_PASSWORD = 'test_password';
 process.env.ZENTAO_BASE_URL = 'https://zentao.example.com/api/v1';
 
 import { ZentaoClient } from '../src/zentaoClient.js';
+import { myBugsToMarkdown, myTasksToMarkdown } from '../src/formatters/myWorkFormatter.js';
 
 describe('ZentaoClient', () => {
   let client: ZentaoClient;
@@ -278,7 +279,7 @@ describe('ZentaoClient', () => {
 
       const res = await client.getMyWork();
       expect(res).toEqual(mockWorkData);
-      expect(mockAxiosInstance.get).toHaveBeenCalledWith('/user?fields=task,bug&type=assignedTo');
+      expect(mockAxiosInstance.get).toHaveBeenCalledWith('/user?fields=task,bug&type=assignedTo&limit=100&page=1');
     });
 
     it('should fetch only tasks assigned to me', async () => {
@@ -290,7 +291,7 @@ describe('ZentaoClient', () => {
 
       const res = await client.getMyTasks();
       expect(res).toEqual(mockData);
-      expect(mockAxiosInstance.get).toHaveBeenCalledWith('/user?fields=task&type=assignedTo');
+      expect(mockAxiosInstance.get).toHaveBeenCalledWith('/user?fields=task&type=assignedTo&limit=100&page=1');
     });
 
     it('should fetch only bugs assigned to me', async () => {
@@ -302,7 +303,32 @@ describe('ZentaoClient', () => {
 
       const res = await client.getMyBugs();
       expect(res).toEqual(mockData);
-      expect(mockAxiosInstance.get).toHaveBeenCalledWith('/user?fields=bug&type=assignedTo');
+      expect(mockAxiosInstance.get).toHaveBeenCalledWith('/user?fields=bug&type=assignedTo&limit=100&page=1');
+    });
+
+    it('should pass a custom limit and page to ZenTao', async () => {
+      mockAxiosInstance.get.mockResolvedValueOnce({ data: { bug: { total: 15, bugs: [] } } });
+
+      await client.getMyBugs({ limit: 10, page: 2 });
+      expect(mockAxiosInstance.get).toHaveBeenCalledWith('/user?fields=bug&type=assignedTo&limit=10&page=2');
+    });
+
+    it('should flag a truncated bug list in the markdown', () => {
+      const data = {
+        profile: { account: 'test_user' },
+        bug: { total: 15, bugs: [{ id: 1, title: 'A', pri: 1, status: 'active' }] },
+      };
+      const md = myBugsToMarkdown(data, client);
+      expect(md).toContain('- **Total Bugs:** 15');
+      expect(md).toContain('Showing 1 of 15 bugs');
+    });
+
+    it('should not flag a complete task list', () => {
+      const data = {
+        profile: { account: 'test_user' },
+        task: { total: 1, tasks: [{ id: 1, name: 'T', pri: 1, status: 'wait' }] },
+      };
+      expect(myTasksToMarkdown(data, client)).not.toContain('Showing');
     });
 
     it('should expose the correct webUrl', () => {

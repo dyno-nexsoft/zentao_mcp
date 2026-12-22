@@ -18,12 +18,13 @@ Fetch task details, bug reports, and attachments — all directly inside your AI
 | Tool | Description |
 |---|---|
 | `zentao_get_details` | Fetch full details of a task or bug by ID |
+| `zentao_get_doc` | Read a doc library document (by ID or `doc-view-<id>.html` link) as Markdown, with attachments |
 | `zentao_get_comments` | Fetch only the history and comments timeline of a task or bug (with comment IDs) |
 | `zentao_add_comment` | Add a comment/remark to a task or bug |
 | `zentao_edit_comment` | Edit an existing comment by its action ID |
 | `zentao_delete_comment` | Delete (soft-hide) a comment by its action ID |
 | `zentao_update_task_status` | Update task status (start, finish, close, pause, cancel, restart) and add optional comments/hours |
-| `zentao_update_bug_status` | Update bug status (resolve, close, activate) and add optional comments/resolutions |
+| `zentao_update_bug_status` | Confirm a bug, or update its status (resolve, close, activate), with optional comments/resolutions |
 | `zentao_create_task` | Create a new task under an execution |
 | `zentao_edit_task` | Edit an existing task's fields |
 | `zentao_get_assigned_to_me` | Get tasks and bugs currently assigned to you (configured via `ZENTAO_ACCOUNT`) |
@@ -34,6 +35,14 @@ Fetch task details, bug reports, and attachments — all directly inside your AI
 | `zentao_list_tasks` | List tasks in an execution (optionally filtered by keyword) |
 | `zentao_list_modules` | List the task modules (ID and path) of an execution (optionally filtered by keyword) |
 | `zentao_list_bugs` | List bugs in a product (optionally filtered by keyword) |
+| `zentao_list_products` | List the products (IDs are needed to create or list bugs) |
+| `zentao_list_projects` | List the projects |
+| `zentao_list_executions` | List the executions (IDs are needed to create or list tasks), optionally of one project |
+| `zentao_list_users` | List the users to find the account to assign to, with an optional keyword |
+| `zentao_delete_task` | Permanently delete a task |
+| `zentao_delete_bug` | Permanently delete a bug |
+| `zentao_record_effort` | Log hours spent and hours left on a task |
+| `zentao_download_attachment` | Download an attachment by file ID and return the local path |
 | `zentao_search` | Search tasks or bugs within an execution/product scope, filtering by keyword, status, priority, severity, assignee, and/or opened-date range |
 
 
