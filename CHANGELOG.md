@@ -6,6 +6,10 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 - **Subtasks**: `zentao_create_task` and `zentao_edit_task` accept an optional `parent` task ID. Because the REST create endpoint ignores `parent` on some ZenTao versions, `zentao_create_task` links the new task to its parent with a follow-up edit when needed. Task details now show the parent task.
+- **Task modules**: New `zentao_list_modules` tool. `zentao_create_task` and `zentao_edit_task` accept a module name or full path as well as an ID, and reject unknown names (ZenTao ignores them silently). Task details now show the module.
+
+### Fixed
+- **Starting tasks**: `zentao_update_task_status` now sends the remaining hours on `start`; ZenTao rejected the request with a 400 when no hours had been logged yet.
 
 ---
 

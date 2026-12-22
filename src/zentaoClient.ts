@@ -503,6 +503,17 @@ export class ZentaoClient {
   }
 
   /**
+   * Lists the task modules (nested tree) available in the given execution.
+   *
+   * @param executionId The ID of the execution.
+   * @returns Resolves with the module tree; each node may carry `children`.
+   */
+  public async listTaskModules(executionId: string | number): Promise<any> {
+    const data = await this.get<any>(`/modules?type=task&id=${executionId}`);
+    return data?.modules ?? [];
+  }
+
+  /**
    * Lists bugs under the given product.
    *
    * @param productId The ID of the product the bugs belong to.

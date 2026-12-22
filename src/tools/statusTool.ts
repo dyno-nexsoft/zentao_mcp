@@ -25,7 +25,7 @@ export function registerStatusTools(server: McpServer, client: ZentaoClient): vo
         finishedDate: z.string().optional().describe("Optional actual finish date YYYY-MM-DD (used for 'finish', defaults to today)"),
         realStarted: z.string().optional().describe("Optional actual start date YYYY-MM-DD (used for 'start' or 'finish')"),
         assignedTo: z.string().optional().describe("Optional user account to assign to next (used for 'finish' or 'restart')"),
-        left: z.number().optional().describe("Optional left hours (used for 'restart')"),
+        left: z.number().optional().describe("Optional left hours (used for 'start' or 'restart'; 'start' defaults to the task's own remaining hours)"),
       },
     },
     async ({ taskId, action, comment, consumed, finishedDate, realStarted, assignedTo, left }) => {
@@ -46,6 +46,11 @@ export function registerStatusTools(server: McpServer, client: ZentaoClient): vo
       } else if (action === "start") {
         payload.realStarted = realStarted || new Date().toISOString().split("T")[0];
         if (consumed !== undefined) payload.consumed = consumed;
+        // ZenTao treats a missing `left` as 0 and rejects a start where both
+        // consumed and left are 0, so send the task's own remaining hours.
+        const task = await client.getTaskDetails(taskId);
+        const remaining = left ?? (Number(task.left) || Number(task.estimate));
+        if (remaining) payload.left = remaining;
       } else if (action === "restart") {
         if (assignedTo) payload.assignedTo = assignedTo;
         if (left !== undefined) payload.left = left;

@@ -32,6 +32,9 @@ export async function taskToMarkdown(
   ];
 
   if (Number(rawTask.parent) > 0) meta.push(`**Parent task:** #${rawTask.parent}`);
+  if (Number(rawTask.module) > 0) {
+    meta.push(`**Module:** ${rawTask.moduleTitle || 'N/A'} (${rawTask.module})`);
+  }
   if (rawTask.openedBy)   meta.push(`**Opened by:** ${formatUser(rawTask.openedBy)}`);
   if (rawTask.assignedTo) meta.push(`**Assigned to:** ${formatUser(rawTask.assignedTo)}`);
   if (rawTask.finishedBy) meta.push(`**Finished by:** ${formatUser(rawTask.finishedBy)}`);
