@@ -4,6 +4,7 @@ import { ZentaoClient } from "../zentaoClient.js";
 import { taskToMarkdown } from "../formatters/taskFormatter.js";
 import { bugToMarkdown } from "../formatters/bugFormatter.js";
 import { buildMcpResponse } from "../utils/mcpResponse.js";
+import { restoreTaskFields, snapshotTask } from "../utils/taskSnapshot.js";
 
 /**
  * Register the task and bug status update MCP tools on the given server.
@@ -16,7 +17,7 @@ export function registerStatusTools(server: McpServer, client: ZentaoClient): vo
   server.registerTool(
     "zentao_update_task_status",
     {
-      description: "Update the status of a task and optionally add a comment/remark",
+      description: "Update the status of a task and optionally add a comment/remark. The task's other fields (assignee, module, estimate, dates, description...) are preserved.",
       inputSchema: {
         taskId: z.union([z.string(), z.number()]).describe("Task ID"),
         action: z.enum(["start", "finish", "close", "pause", "cancel", "restart"]).describe("Status transition action"),
@@ -24,17 +25,35 @@ export function registerStatusTools(server: McpServer, client: ZentaoClient): vo
         consumed: z.number().optional().describe("Optional hours consumed (used for 'start' or 'finish')"),
         finishedDate: z.string().optional().describe("Optional actual finish date YYYY-MM-DD (used for 'finish', defaults to today)"),
         realStarted: z.string().optional().describe("Optional actual start date YYYY-MM-DD (used for 'start' or 'finish')"),
-        assignedTo: z.string().optional().describe("Optional user account to assign to next (used for 'finish' or 'restart')"),
-        left: z.number().optional().describe("Optional left hours (used for 'restart')"),
+        assignedTo: z.string().optional().describe("Optional user account to assign to next (used for 'start', 'pause', 'finish' or 'restart'; defaults to the current assignee)"),
+        left: z.number().optional().describe("Optional left hours (used for 'start' or 'restart'; 'start' defaults to the task's own remaining hours)"),
       },
     },
     async ({ taskId, action, comment, consumed, finishedDate, realStarted, assignedTo, left }) => {
       const payload: any = {};
       if (comment !== undefined) payload.comment = comment;
 
+      // ZenTao blanks fields missing from a status request, so read the current
+      // task (bypassing the cache) and carry its values over.
+      client.clearCache();
+      const task = await client.getTaskDetails(taskId);
+      const expected = snapshotTask(task);
+
+      // 'close' and 'cancel' reassign the task by design, and finishing a team
+      // task hands it to the next member; leave the assignee to ZenTao there.
+      const isTeamTask = Boolean(task.mode) || Object.keys(task.team ?? {}).length > 0;
+      const keepsAssignee =
+        action !== "close" && action !== "cancel" && !(action === "finish" && isTeamTask);
+      if (keepsAssignee) {
+        if (assignedTo) expected.assignedTo = assignedTo;
+        if (expected.assignedTo) payload.assignedTo = expected.assignedTo;
+      } else {
+        delete expected.assignedTo;
+        if (assignedTo && action === "finish") payload.assignedTo = assignedTo;
+      }
+
       if (action === "finish") {
-        // Fetch task details to get realStarted / estStarted if not provided (Zentao requires them)
-        const task = await client.getTaskDetails(taskId);
+        // Zentao requires realStarted; fall back to the task's own dates.
         let taskRealStarted = task.realStarted || task.estStarted || "";
         if (taskRealStarted.includes("T")) {
           taskRealStarted = taskRealStarted.split("T")[0];
@@ -42,20 +61,26 @@ export function registerStatusTools(server: McpServer, client: ZentaoClient): vo
         payload.realStarted = realStarted || taskRealStarted || new Date().toISOString().split("T")[0];
         payload.finishedDate = finishedDate || new Date().toISOString().split("T")[0];
         payload.currentConsumed = consumed !== undefined ? consumed : (task.consumed || task.estimate || 1);
-        if (assignedTo) payload.assignedTo = assignedTo;
       } else if (action === "start") {
         payload.realStarted = realStarted || new Date().toISOString().split("T")[0];
-        if (consumed !== undefined) payload.consumed = consumed;
+        const spent = consumed ?? Number(task.consumed);
+        if (consumed !== undefined || spent) payload.consumed = spent;
+        // ZenTao treats a missing `left` as 0 and rejects a start where both
+        // consumed and left are 0, so send the task's own remaining hours.
+        const remaining = left ?? (Number(task.left) || Number(task.estimate));
+        if (remaining) payload.left = remaining;
       } else if (action === "restart") {
-        if (assignedTo) payload.assignedTo = assignedTo;
-        if (left !== undefined) payload.left = left;
+        if (Number(task.consumed)) payload.consumed = Number(task.consumed);
+        const remaining = left ?? Number(task.left);
+        if (left !== undefined || remaining) payload.left = remaining;
       }
 
-      const updatedTask = await client.updateTaskStatus(taskId, action, payload);
-      
+      const written = await client.updateTaskStatus(taskId, action, payload);
+      const { task: updatedTask, note } = await restoreTaskFields(client, taskId, expected, written);
+
       const downloadedImages: string[] = [];
       const markdown = await taskToMarkdown(updatedTask, client, downloadedImages);
-      const output = `### Successfully updated task status to '${updatedTask.status || "updated"}'!\n\n${markdown}`;
+      const output = `### Successfully updated task status to '${updatedTask.status || "updated"}'!\n\n${note ? `${note}\n\n` : ""}${markdown}`;
       
       return await buildMcpResponse(output, downloadedImages);
     }

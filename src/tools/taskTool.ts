@@ -3,6 +3,7 @@ import { z } from "zod";
 import { ZentaoClient } from "../zentaoClient.js";
 import { taskToMarkdown } from "../formatters/taskFormatter.js";
 import { buildMcpResponse } from "../utils/mcpResponse.js";
+import { resolveTaskModule } from "../utils/moduleResolver.js";
 
 /**
  * Common task types accepted by ZenTao. Kept as a plain string (not a strict
@@ -58,7 +59,7 @@ export function registerTaskTools(server: McpServer, client: ZentaoClient): void
         pri: z.number().optional().describe("Priority (1=highest .. 4=lowest)"),
         desc: z.string().optional().describe("Task description (plain text or HTML)"),
         story: z.union([z.string(), z.number()]).optional().describe("Related story ID"),
-        module: z.union([z.string(), z.number()]).optional().describe("Module ID"),
+        module: z.union([z.string(), z.number()]).optional().describe("Module ID, name or full path (e.g. '/Team/Member')"),
         parent: z.union([z.string(), z.number()]).optional().describe("Parent task ID (makes this a subtask; must be in the same execution)"),
         estStarted: z.string().optional().describe("Estimated start date (YYYY-MM-DD)"),
         deadline: z.string().optional().describe("Deadline date (YYYY-MM-DD)"),
@@ -74,7 +75,9 @@ export function registerTaskTools(server: McpServer, client: ZentaoClient): void
       if (pri !== undefined) payload.pri = pri;
       if (desc !== undefined) payload.desc = desc;
       if (story !== undefined) payload.story = story;
-      if (module !== undefined) payload.module = module;
+      if (module !== undefined) {
+        payload.module = await resolveTaskModule(client, module, async () => executionId);
+      }
       if (parent !== undefined) payload.parent = parent;
       if (estStarted !== undefined) payload.estStarted = estStarted;
       if (deadline !== undefined) payload.deadline = deadline;
@@ -107,7 +110,7 @@ export function registerTaskTools(server: McpServer, client: ZentaoClient): void
         pri: z.number().optional().describe("Priority (1=highest .. 4=lowest)"),
         desc: z.string().optional().describe("Task description (plain text or HTML)"),
         story: z.union([z.string(), z.number()]).optional().describe("Related story ID"),
-        module: z.union([z.string(), z.number()]).optional().describe("Module ID"),
+        module: z.union([z.string(), z.number()]).optional().describe("Module ID, name or full path (e.g. '/Team/Member')"),
         parent: z.union([z.string(), z.number()]).optional().describe("Parent task ID (makes this a subtask; must be in the same execution)"),
         estStarted: z.string().optional().describe("Estimated start date (YYYY-MM-DD)"),
         deadline: z.string().optional().describe("Deadline date (YYYY-MM-DD)"),
@@ -124,7 +127,12 @@ export function registerTaskTools(server: McpServer, client: ZentaoClient): void
       if (pri !== undefined) payload.pri = pri;
       if (desc !== undefined) payload.desc = desc;
       if (story !== undefined) payload.story = story;
-      if (module !== undefined) payload.module = module;
+      if (module !== undefined) {
+        payload.module = await resolveTaskModule(client, module, async () => {
+          const task = await client.getTaskDetails(taskId);
+          return task.execution?.id ?? task.execution;
+        });
+      }
       if (parent !== undefined) payload.parent = parent;
       if (estStarted !== undefined) payload.estStarted = estStarted;
       if (deadline !== undefined) payload.deadline = deadline;

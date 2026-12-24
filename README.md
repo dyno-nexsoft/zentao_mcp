@@ -33,6 +33,7 @@ Fetch task details, bug reports, and attachments — all directly inside your AI
 | `zentao_create_bug` | Create a new bug under a product |
 | `zentao_edit_bug` | Edit an existing bug's fields |
 | `zentao_list_tasks` | List tasks in an execution (optionally filtered by keyword) |
+| `zentao_list_modules` | List the task modules (ID and path) of an execution (optionally filtered by keyword) |
 | `zentao_list_bugs` | List bugs in a product (optionally filtered by keyword) |
 | `zentao_list_products` | List the products (IDs are needed to create or list bugs) |
 | `zentao_list_projects` | List the projects |
