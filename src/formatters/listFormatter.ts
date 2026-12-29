@@ -1,4 +1,5 @@
-import { ZentaoClient } from "../zentaoClient.js";
+import { ZentaoClient, DEFAULT_LIST_LIMIT, Paging } from "../zentaoClient.js";
+import { truncationNote } from "../utils/paging.js";
 
 /**
  * Normalize a ZenTao task/bug listing response into a flat array.
@@ -12,13 +13,36 @@ function asArray(data: any, key: string): any[] {
   return [];
 }
 
+/** The lines above a listing's table: its total, and what is left out of it. */
+function summary(data: any, shown: number, noun: string): string[] {
+  const total = Math.max(Number(data?.total) || 0, shown);
+  return [`**Total:** ${total}`, "", ...truncationNote(shown, data, noun)];
+}
+
+/**
+ * Keep one page of the items matching `filters`, in the shape of a ZenTao
+ * listing response. Like ZenTao, a page past the end gives the last one.
+ *
+ * @param data    A whole listing: `{ [key]: [...] }` or a bare array.
+ * @param key     The field holding the items (`tasks` or `bugs`).
+ * @param filters The filters an item must match.
+ * @param paging  The page of the matches to keep.
+ */
+export function pageOfMatches(data: any, key: string, filters: SearchFilters, paging: Paging): any {
+  const matches = filterItems(asArray(data, key), filters);
+  const limit = paging.limit ?? DEFAULT_LIST_LIMIT;
+  const lastPage = Math.max(1, Math.ceil(matches.length / limit));
+  const page = Math.min(paging.page ?? 1, lastPage);
+  return { page, total: matches.length, limit, [key]: matches.slice((page - 1) * limit, page * limit) };
+}
+
 /**
  * Render a list of tasks as a compact Markdown table.
  *
- * @param tasks Raw task objects from the API.
+ * @param tasks A listing response, or raw task objects from the API.
  * @param client Authenticated ZentaoClient used to build task links.
  */
-export function tasksToMarkdown(tasks: any[], client: ZentaoClient): string {
+export function tasksToMarkdown(tasks: any, client: ZentaoClient): string {
   const webUrl = client.webUrl || "";
   const items = asArray(tasks, "tasks");
   if (items.length === 0) {
@@ -31,8 +55,7 @@ export function tasksToMarkdown(tasks: any[], client: ZentaoClient): string {
   });
 
   return [
-    `**Total:** ${items.length}`,
-    "",
+    ...summary(tasks, items.length, "tasks"),
     "| ID | Task | Pri | Status | Assigned | Deadline |",
     "| :--- | :--- | :---: | :---: | :--- | :---: |",
     ...rows,
@@ -42,10 +65,10 @@ export function tasksToMarkdown(tasks: any[], client: ZentaoClient): string {
 /**
  * Render a list of bugs as a compact Markdown table.
  *
- * @param bugs Raw bug objects from the API.
+ * @param bugs A listing response, or raw bug objects from the API.
  * @param client Authenticated ZentaoClient used to build bug links.
  */
-export function bugsToMarkdown(bugs: any[], client: ZentaoClient): string {
+export function bugsToMarkdown(bugs: any, client: ZentaoClient): string {
   const webUrl = client.webUrl || "";
   const items = asArray(bugs, "bugs");
   if (items.length === 0) {
@@ -58,8 +81,7 @@ export function bugsToMarkdown(bugs: any[], client: ZentaoClient): string {
   });
 
   return [
-    `**Total:** ${items.length}`,
-    "",
+    ...summary(bugs, items.length, "bugs"),
     "| ID | Title | Pri | Sev | Status | Assigned |",
     "| :--- | :--- | :---: | :---: | :---: | :--- |",
     ...rows,

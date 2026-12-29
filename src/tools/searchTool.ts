@@ -1,8 +1,9 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { ZentaoClient } from "../zentaoClient.js";
-import { tasksToMarkdown, bugsToMarkdown, filterItems, SearchFilters } from "../formatters/listFormatter.js";
+import { tasksToMarkdown, bugsToMarkdown, pageOfMatches, SearchFilters } from "../formatters/listFormatter.js";
 import { mcpText } from "../utils/mcpResponse.js";
+import { pagingSchema } from "../utils/paging.js";
 
 /**
  * Register the search MCP tool on the given server.
@@ -20,7 +21,8 @@ export function registerSearchTool(server: McpServer, client: ZentaoClient): voi
     {
       description:
         "Search tasks or bugs within a scope (execution or product), filtering by any " +
-        "combination of keyword, status, priority, severity, assignee, and opened-date range",
+        "combination of keyword, status, priority, severity, assignee, and opened-date range. " +
+        "Closed bugs are only searched with status 'closed'",
       inputSchema: {
         type: z.enum(["task", "bug"]).describe("Entity type to search"),
         keyword: z.string().optional().describe("Keyword to match against task name / bug title"),
@@ -32,28 +34,28 @@ export function registerSearchTool(server: McpServer, client: ZentaoClient): voi
         assignedTo: z.string().optional().describe("Filter by assignee's account"),
         openedAfter: z.string().optional().describe("Only bugs opened on/after this date (bugs only, YYYY-MM-DD)"),
         openedBefore: z.string().optional().describe("Only bugs opened on/before this date (bugs only, YYYY-MM-DD)"),
+        ...pagingSchema,
       },
     },
-    async ({ type, keyword, executionId, productId, status, pri, severity, assignedTo, openedAfter, openedBefore }) => {
+    async ({ type, keyword, executionId, productId, status, pri, severity, assignedTo, openedAfter, openedBefore, limit, page }) => {
       const filters: SearchFilters = { keyword, status, pri, severity, assignedTo, openedAfter, openedBefore };
+      const paging = { limit, page };
 
       if (type === "task") {
         if (!executionId) {
           throw new Error("executionId is required when type='task'");
         }
         const data = await client.listExecutionTasks(executionId);
-        const items: any[] = Array.isArray(data) ? data : data.tasks || [];
-        const filtered = filterItems(items, filters);
-        return mcpText(tasksToMarkdown(filtered, client));
+        return mcpText(tasksToMarkdown(pageOfMatches(data, "tasks", filters, paging), client));
       }
 
       if (!productId) {
         throw new Error("productId is required when type='bug'");
       }
-      const data = await client.listProductBugs(productId);
-      const items: any[] = Array.isArray(data) ? data : data.bugs || [];
-      const filtered = filterItems(items, filters);
-      return mcpText(bugsToMarkdown(filtered, client));
+      const includeClosed = status?.trim().toLowerCase() === "closed";
+      const data = await client.listProductBugs(productId, { includeClosed });
+      const markdown = bugsToMarkdown(pageOfMatches(data, "bugs", filters, paging), client);
+      return mcpText(status ? markdown : `${markdown}\n\n*Closed bugs are not included. Pass status 'closed' to search them.*`);
     }
   );
 }

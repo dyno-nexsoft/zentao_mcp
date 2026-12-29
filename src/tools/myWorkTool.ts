@@ -1,24 +1,12 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { z } from "zod";
-import { ZentaoClient, DEFAULT_MY_WORK_LIMIT } from "../zentaoClient.js";
+import { ZentaoClient } from "../zentaoClient.js";
 import {
   myWorkToMarkdown,
   myTasksToMarkdown,
   myBugsToMarkdown,
 } from "../formatters/myWorkFormatter.js";
 import { mcpText } from "../utils/mcpResponse.js";
-
-/** Shared paging input for the "assigned to me" tools. */
-const pagingSchema = {
-  limit: z
-    .number()
-    .int()
-    .min(1)
-    .max(500)
-    .optional()
-    .describe(`Max records to return (default ${DEFAULT_MY_WORK_LIMIT})`),
-  page: z.number().int().min(1).optional().describe("Page number, starting at 1 (default 1)"),
-};
+import { pagingSchema } from "../utils/paging.js";
 
 /**
  * Register the "assigned to me" MCP tools on the given server.
