@@ -37,6 +37,17 @@ export function getMimeType(filePath: string): string | null {
 }
 
 /**
+ * Parse a PHP size setting such as `100M`, `2048K` or `1G` to bytes.
+ * Returns `null` when it is not a size, or when it means "no limit" (`0`).
+ */
+export function parseSize(value: unknown): number | null {
+  const match = /^\s*(\d+)\s*([KMG]?)B?\s*$/i.exec(String(value ?? ""));
+  if (!match) return null;
+  const unit = { "": 1, K: KB, M: MB, G: 1024 * MB }[match[2].toUpperCase()] ?? 1;
+  return Number(match[1]) * unit || null;
+}
+
+/**
  * Format a file size (bytes) to a human-readable string (B / KB / MB).
  */
 export function formatSize(bytes: number | string | undefined | null): string {

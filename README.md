@@ -20,8 +20,8 @@ Fetch task details, bug reports, and attachments — all directly inside your AI
 | `zentao_get_details` | Fetch full details of a task or bug by ID |
 | `zentao_get_doc` | Read a doc library document (by ID or `doc-view-<id>.html` link) as Markdown, with attachments |
 | `zentao_get_comments` | Fetch only the history and comments timeline of a task or bug (with comment IDs) |
-| `zentao_add_comment` | Add a comment/remark to a task or bug |
-| `zentao_edit_comment` | Edit an existing comment by its action ID |
+| `zentao_add_comment` | Add a comment/remark to a task or bug, optionally with local files attached (`files`) |
+| `zentao_edit_comment` | Edit an existing comment by its action ID, optionally attaching more files |
 | `zentao_delete_comment` | Delete (soft-hide) a comment by its action ID |
 | `zentao_update_task_status` | Update task status (start, finish, close, pause, cancel, restart) and add optional comments/hours |
 | `zentao_update_bug_status` | Confirm a bug, or update its status (resolve, close, activate), with optional comments/resolutions |
