@@ -1,9 +1,10 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { ZentaoClient } from "../zentaoClient.js";
-import { tasksToMarkdown, bugsToMarkdown } from "../formatters/listFormatter.js";
+import { tasksToMarkdown, bugsToMarkdown, pageOfMatches } from "../formatters/listFormatter.js";
 import { mcpText } from "../utils/mcpResponse.js";
 import { flattenModules } from "../utils/moduleResolver.js";
+import { pagingSchema } from "../utils/paging.js";
 
 /**
  * Register the list MCP tools on the given server.
@@ -20,10 +21,14 @@ export function registerListTools(server: McpServer, client: ZentaoClient): void
       inputSchema: {
         executionId: z.union([z.string(), z.number()]).describe("Execution ID to list tasks from"),
         keyword: z.string().optional().describe("Optional keyword to filter tasks by name"),
+        ...pagingSchema,
       },
     },
-    async ({ executionId, keyword }) => {
-      const data = await client.listExecutionTasks(executionId);
+    async ({ executionId, keyword, limit, page }) => {
+      const paging = { limit, page };
+      const data = keyword
+        ? pageOfMatches(await client.listExecutionTasks(executionId), "tasks", { keyword }, paging)
+        : await client.listExecutionTasks(executionId, paging);
       const markdown = tasksToMarkdown(data, client);
       return mcpText(keyword ? `Filtered by keyword: "${keyword}"\n\n${markdown}` : markdown);
     }
@@ -52,14 +57,19 @@ export function registerListTools(server: McpServer, client: ZentaoClient): void
   server.registerTool(
     "zentao_list_bugs",
     {
-      description: "List bugs in a product (optionally filtered by keyword)",
+      description:
+        "List the bugs of a product that are not closed (optionally filtered by keyword). For closed bugs use zentao_search with status 'closed'.",
       inputSchema: {
         productId: z.union([z.string(), z.number()]).describe("Product ID to list bugs from"),
         keyword: z.string().optional().describe("Optional keyword to filter bugs by title"),
+        ...pagingSchema,
       },
     },
-    async ({ productId, keyword }) => {
-      const data = await client.listProductBugs(productId);
+    async ({ productId, keyword, limit, page }) => {
+      const paging = { limit, page };
+      const data = keyword
+        ? pageOfMatches(await client.listProductBugs(productId), "bugs", { keyword }, paging)
+        : await client.listProductBugs(productId, { paging });
       const markdown = bugsToMarkdown(data, client);
       return mcpText(keyword ? `Filtered by keyword "${keyword}"\n\n${markdown}` : markdown);
     }

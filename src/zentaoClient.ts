@@ -34,10 +34,10 @@ const USER_FIELDS = [
 ] as const;
 
 /**
- * Records requested per field from ZenTao's `/user` "assigned to me" entry when
- * the caller gives no limit. ZenTao's own default there is only 5.
+ * Records requested per page when the caller gives no limit. ZenTao's own
+ * default is lower: 5 on its `/user` "assigned to me" entry, 20 on most lists.
  */
-export const DEFAULT_MY_WORK_LIMIT = 100;
+export const DEFAULT_LIST_LIMIT = 100;
 
 /**
  * Extensions ZenTao treats as dangerous. One such file makes it discard every
@@ -48,8 +48,11 @@ const BLOCKED_EXTENSIONS = new Set([
   'asa', 'cer', 'cdx', 'aspl', 'shtm', 'shtml', 'html', 'htm',
 ]);
 
-/** Paging options for the "assigned to me" requests. */
-export interface MyWorkPaging {
+/** Records requested at a time when a list is read to its end. */
+const LIST_PAGE_SIZE = 500;
+
+/** Paging options for the list requests. */
+export interface Paging {
   /** Records per page (per field for `getMyWork`). */
   limit?: number;
   /** 1-based page number. */
@@ -133,6 +136,37 @@ export class ZentaoClient {
 
     this.inFlightRequests.set(url, requestPromise);
     return requestPromise;
+  }
+
+  /**
+   * Reads one of ZenTao's lists: a single page when `paging` is given, the
+   * whole list otherwise.
+   *
+   * ZenTao returns only the first 20 or 100 records when no `limit` is sent,
+   * while `total` still reports the full count, so a limit is always sent. For
+   * a page past the end it repeats its last page, which happens here when the
+   * list got shorter while being read.
+   *
+   * @param path   The API path, with its own query if it has one.
+   * @param key    The field of the response holding the records.
+   * @param paging The page to read; leave out to read every page.
+   */
+  private async getList(path: string, key: string, paging?: Paging): Promise<any> {
+    const limit = paging ? paging.limit ?? DEFAULT_LIST_LIMIT : LIST_PAGE_SIZE;
+    const getPage = (page: number) =>
+      this.get<any>(`${path}${path.includes('?') ? '&' : '?'}limit=${limit}&page=${page}`);
+
+    const first = await getPage(paging?.page ?? 1);
+    if (paging || !Array.isArray(first?.[key])) return first;
+
+    const items = [...first[key]];
+    const pageCount = Math.ceil(Number(first.total) / (Number(first.limit) || limit));
+    for (let page = 2; page <= pageCount; page++) {
+      const next = await getPage(page);
+      if (Number(next?.page ?? page) < page) break;
+      items.push(...(next?.[key] ?? []));
+    }
+    return { ...first, [key]: items };
   }
 
   // ─── Constructor & interceptors ───────────────────────────────────────────────
@@ -382,8 +416,8 @@ export class ZentaoClient {
    * when no `limit` is sent, while `total` still reports the full count. Always
    * send an explicit `limit` and `page` so callers get the whole list.
    */
-  private myWorkUrl(fields: string, opts: MyWorkPaging = {}): string {
-    const limit = opts.limit ?? DEFAULT_MY_WORK_LIMIT;
+  private myWorkUrl(fields: string, opts: Paging = {}): string {
+    const limit = opts.limit ?? DEFAULT_LIST_LIMIT;
     const page = opts.page ?? 1;
     return `/user?fields=${fields}&type=assignedTo&limit=${limit}&page=${page}`;
   }
@@ -394,7 +428,7 @@ export class ZentaoClient {
    * @param opts Optional `limit` (records per field) and `page` (1-based).
    * @returns Resolves with the user's work items (tasks and bugs).
    */
-  public async getMyWork(opts: MyWorkPaging = {}): Promise<any> {
+  public async getMyWork(opts: Paging = {}): Promise<any> {
     return this.get<any>(this.myWorkUrl('task,bug', opts));
   }
 
@@ -404,7 +438,7 @@ export class ZentaoClient {
    * @param opts Optional `limit` (records per page) and `page` (1-based).
    * @returns Resolves with the user's assigned tasks.
    */
-  public async getMyTasks(opts: MyWorkPaging = {}): Promise<any> {
+  public async getMyTasks(opts: Paging = {}): Promise<any> {
     return this.get<any>(this.myWorkUrl('task', opts));
   }
 
@@ -414,7 +448,7 @@ export class ZentaoClient {
    * @param opts Optional `limit` (records per page) and `page` (1-based).
    * @returns Resolves with the user's assigned bugs.
    */
-  public async getMyBugs(opts: MyWorkPaging = {}): Promise<any> {
+  public async getMyBugs(opts: Paging = {}): Promise<any> {
     return this.get<any>(this.myWorkUrl('bug', opts));
   }
 
@@ -537,10 +571,11 @@ export class ZentaoClient {
    * Lists tasks under the given execution.
    *
    * @param executionId The ID of the execution the tasks belong to.
+   * @param paging      The page to read; leave out to read every task.
    * @returns Resolves with `{ total, tasks }` (or a raw list, normalised by caller).
    */
-  public async listExecutionTasks(executionId: string | number): Promise<any> {
-    return this.get<any>(`/executions/${executionId}/tasks`);
+  public async listExecutionTasks(executionId: string | number, paging?: Paging): Promise<any> {
+    return this.getList(`/executions/${executionId}/tasks`, 'tasks', paging);
   }
 
   /**
@@ -558,10 +593,15 @@ export class ZentaoClient {
    * Lists bugs under the given product.
    *
    * @param productId The ID of the product the bugs belong to.
+   * @param opts      The page to read (leave out to read every bug), and
+   *                  `includeClosed` for the closed bugs ZenTao leaves out by default.
    * @returns Resolves with `{ total, bugs }` (or a raw list, normalised by caller).
    */
-  public async listProductBugs(productId: string | number): Promise<any> {
-    return this.get<any>(`/products/${productId}/bugs`);
+  public async listProductBugs(
+    productId: string | number,
+    { paging, includeClosed = false }: { paging?: Paging; includeClosed?: boolean } = {}
+  ): Promise<any> {
+    return this.getList(`/products/${productId}/bugs${includeClosed ? '?status=all' : ''}`, 'bugs', paging);
   }
 
   /**
@@ -632,26 +672,28 @@ export class ZentaoClient {
 
   /** Lists the products the account can see. */
   public async listProducts(): Promise<any> {
-    return this.get<any>('/products');
+    return this.getList('/products', 'products');
   }
 
   /** Lists the projects the account can see. */
   public async listProjects(): Promise<any> {
-    return this.get<any>('/projects');
+    return this.getList('/projects', 'projects');
   }
 
   /**
-   * Lists executions, optionally only those of one project.
+   * Lists executions, optionally only those of one project (for which ZenTao
+   * leaves out the finished ones unless asked for all).
    *
    * @param projectId Optional project ID to narrow the list.
    */
   public async listExecutions(projectId?: string | number): Promise<any> {
-    return this.get<any>(projectId === undefined ? '/executions' : `/projects/${projectId}/executions`);
+    const path = projectId === undefined ? '/executions' : `/projects/${projectId}/executions?status=all`;
+    return this.getList(path, 'executions');
   }
 
   /** Lists the users, so an account name can be found for assignment. */
   public async listUsers(): Promise<any> {
-    return this.get<any>('/users');
+    return this.getList('/users', 'users');
   }
 
   /** Retrieves a document from the doc library, with its content and attachments. */

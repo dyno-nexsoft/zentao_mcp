@@ -1,14 +1,5 @@
 import { ZentaoClient } from "../zentaoClient.js";
-
-/**
- * Note shown under a section when ZenTao returned fewer rows than its total,
- * so the reader knows to ask for a larger `limit` or the next `page`.
- */
-function truncationNote(shown: number, total: unknown, noun: string): string[] {
-  const t = Number(total);
-  if (!Number.isFinite(t) || shown >= t) return [];
-  return [`*Showing ${shown} of ${t} ${noun}. Pass a larger \`limit\` or the next \`page\` to see the rest.*`, ""];
-}
+import { truncationNote } from "../utils/paging.js";
 
 /**
  * Render the "Tasks Assigned to Me" table section.
@@ -38,7 +29,7 @@ function renderTasksSection(taskData: any, webUrl: string): string[] {
       `| ${taskLink} | ${t.name} | ${t.pri} | ${t.status} | ${execution} | ${deadline} | ${prog}% |`
     );
   }
-  sections.push("", ...truncationNote(data.tasks.length, data.total, "tasks"));
+  sections.push("", ...truncationNote(data.tasks.length, data, "tasks"));
   return sections;
 }
 
@@ -69,7 +60,7 @@ function renderBugsSection(bugData: any, webUrl: string): string[] {
       `| ${bugLink} | ${b.title} | ${b.pri} | ${b.status} | ${product} | ${deadline} |`
     );
   }
-  sections.push("", ...truncationNote(data.bugs.length, data.total, "bugs"));
+  sections.push("", ...truncationNote(data.bugs.length, data, "bugs"));
   return sections;
 }
 

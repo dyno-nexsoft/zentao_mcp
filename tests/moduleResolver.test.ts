@@ -22,6 +22,25 @@ describe('task modules', () => {
     expect(flattenModules(TREE)).toContainEqual({ id: 150, path: '/Mobile Team/Sam-Mobile' });
   });
 
+  it('keeps products and branches in the path without listing them as modules', () => {
+    const tree = [
+      { name: 'App', root: 1, type: 'product', children: [
+        { id: 200, name: 'Wallet' },
+        { name: 'Branch', root: 1, type: 'branch', children: [{ id: 201, name: 'Login' }] },
+      ] },
+      { name: 'Empty product', root: 2, type: 'product', children: [] },
+    ];
+    expect(flattenModules(tree)).toEqual([
+      { id: 200, path: '/App/Wallet' },
+      { id: 201, path: '/App/Branch/Login' },
+    ]);
+  });
+
+  it('never resolves a product name to a module', async () => {
+    const client = { listTaskModules: async () => [{ name: 'App', root: 1, type: 'product', children: [] }] } as any;
+    await expect(resolveTaskModule(client, 'App', exec)).rejects.toThrow('not found');
+  });
+
   it('passes numeric IDs through without a lookup', async () => {
     const client = fakeClient();
     expect(await resolveTaskModule(client, '150', exec)).toBe(150);

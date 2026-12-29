@@ -7,12 +7,17 @@ export interface FlatModule {
   path: string;
 }
 
-/** Flatten ZenTao's nested module tree into a list of IDs and full paths. */
+/**
+ * Flatten ZenTao's nested module tree into a list of IDs and full paths.
+ * Products and branches sit in that tree without an ID: they stay in the path
+ * of the modules below them, but are not modules themselves.
+ */
 export function flattenModules(nodes: any, parentPath = ""): FlatModule[] {
   const list: any[] = Array.isArray(nodes) ? nodes : Object.values(nodes ?? {});
   return list.flatMap((node) => {
     const path = `${parentPath}/${node.name}`;
-    return [{ id: Number(node.id), path }, ...flattenModules(node.children, path)];
+    const id = Number(node.id);
+    return [...(id > 0 ? [{ id, path }] : []), ...flattenModules(node.children, path)];
   });
 }
 

@@ -365,7 +365,7 @@ describe('ZentaoClient', () => {
       const res = await client.listExecutionTasks(7);
 
       expect(res).toEqual(data);
-      expect(mockAxiosInstance.get).toHaveBeenCalledWith('/executions/7/tasks');
+      expect(mockAxiosInstance.get).toHaveBeenCalledWith('/executions/7/tasks?limit=500&page=1');
     });
   });
 
@@ -398,7 +398,7 @@ describe('ZentaoClient', () => {
       const res = await client.listProductBugs(4);
 
       expect(res).toEqual(data);
-      expect(mockAxiosInstance.get).toHaveBeenCalledWith('/products/4/bugs');
+      expect(mockAxiosInstance.get).toHaveBeenCalledWith('/products/4/bugs?limit=500&page=1');
     });
   });
 
