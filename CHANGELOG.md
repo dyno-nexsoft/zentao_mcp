@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.11.0] - 2026-12-29
+
+### Added
+- look up task modules by name; fix starting tasks with no logged hours
+
+### Fixed
+- preserve all task fields when changing task status
+
+---
+
 ## [1.10.0] - 2026-12-29
 
 ### Added
