@@ -2,7 +2,9 @@ import axios, { AxiosInstance } from 'axios';
 import * as dotenv from 'dotenv';
 import * as fs from 'fs';
 import * as https from 'https';
+import * as path from 'path';
 import * as stream from 'stream';
+import { formatSize, getMimeType, parseSize } from './utils/fileUtils.js';
 
 dotenv.config();
 
@@ -36,6 +38,15 @@ const USER_FIELDS = [
  * the caller gives no limit. ZenTao's own default there is only 5.
  */
 export const DEFAULT_MY_WORK_LIMIT = 100;
+
+/**
+ * Extensions ZenTao treats as dangerous. One such file makes it discard every
+ * file of the request without an error.
+ */
+const BLOCKED_EXTENSIONS = new Set([
+  'php', 'php3', 'php4', 'php5', 'phtml', 'jsp', 'py', 'rb', 'asp', 'aspx', 'ashx',
+  'asa', 'cer', 'cdx', 'aspl', 'shtm', 'shtml', 'html', 'htm',
+]);
 
 /** Paging options for the "assigned to me" requests. */
 export interface MyWorkPaging {
@@ -643,13 +654,13 @@ export class ZentaoClient {
    * all rely on the legacy web action module rather than the REST API.
    *
    * @param actionPath     The action path without extension (e.g. `action-comment-task-123`).
-   * @param params         The form-encoded body to send.
+   * @param params         The form body to send; `FormData` when it carries files.
    * @param successMessage Message returned on success.
    * @throws {Error} If the response does not indicate success.
    */
   private async postClassicAction(
     actionPath: string,
-    params: URLSearchParams,
+    params: URLSearchParams | FormData,
     successMessage: string
   ): Promise<{ result: 'success'; message: string }> {
     if (!this.token) {
@@ -664,7 +675,7 @@ export class ZentaoClient {
     const res = await this.client.post(url, params, {
       baseURL: '', // override baseURL
       headers: {
-        'Content-Type': 'application/x-www-form-urlencoded'
+        'Content-Type': params instanceof FormData ? 'multipart/form-data' : 'application/x-www-form-urlencoded'
       }
     });
 
@@ -673,11 +684,71 @@ export class ZentaoClient {
     }
 
     const responseData = typeof res.data === 'string' && res.data.startsWith('{') ? JSON.parse(res.data) : res.data;
+    // A `data` + `md5` pair is ZenTao rendering the form page: PHP emptied a body over its post_max_size.
+    if (responseData?.md5 !== undefined && responseData?.data !== undefined) {
+      throw new Error(`ZenTao received an empty form for '${actionPath}', so nothing was saved. The attachments are probably too large together; send fewer or smaller files.`);
+    }
     if (responseData && (responseData.status === 'success' || responseData.result === 'success')) {
       return { result: 'success', message: successMessage };
     }
 
     throw new Error(`Classic action '${actionPath}' failed. Response: ${typeof res.data === 'string' ? res.data.substring(0, 200) : JSON.stringify(res.data)}`);
+  }
+
+  /** The largest file ZenTao accepts, in bytes, or `null` when it does not say. */
+  private async maxUploadSize(): Promise<number | null> {
+    try {
+      const res = await this.client.get(`${this.webBaseUrl}/index.php?mode=getconfig`, { baseURL: '' });
+      const config = typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
+      return parseSize(config?.maxUploadSize);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Builds the body of a comment request. ZenTao reads attachments from the
+   * multipart field `files[]`, and drops the ones it does not take without
+   * saying so, so every file is checked here before anything is sent.
+   *
+   * @param field   The field ZenTao reads the text from.
+   * @param comment The comment text.
+   * @param files   Absolute paths of local files to attach.
+   * @throws {Error} If a path is relative, or its file is missing, empty, too large, or of a blocked type.
+   */
+  private async commentBody(
+    field: string,
+    comment: string,
+    files: string[]
+  ): Promise<URLSearchParams | FormData> {
+    if (files.length === 0) {
+      return new URLSearchParams([[field, comment]]);
+    }
+
+    const maxSize = await this.maxUploadSize();
+    const form = new FormData();
+    form.append(field, comment);
+    for (const file of files) {
+      if (!path.isAbsolute(file)) {
+        throw new Error(`Attachment path must be absolute: ${file}`);
+      }
+      const stats = await fs.promises.stat(file).catch(() => null);
+      if (!stats?.isFile()) {
+        throw new Error(`Attachment not found: ${file}`);
+      }
+      if (stats.size === 0) {
+        throw new Error(`Attachment is empty: ${file}`);
+      }
+      if (maxSize !== null && stats.size > maxSize) {
+        throw new Error(`Attachment is ${formatSize(stats.size)}, over ZenTao's limit of ${formatSize(maxSize)}: ${file}`);
+      }
+      if (BLOCKED_EXTENSIONS.has(path.extname(file).slice(1).toLowerCase())) {
+        throw new Error(`ZenTao does not accept this file type, zip it first: ${file}`);
+      }
+      const type = getMimeType(file) ?? 'application/octet-stream';
+      form.append('files[]', new Blob([await fs.promises.readFile(file)], { type }), path.basename(file));
+    }
+    return form;
   }
 
   /**
@@ -686,10 +757,15 @@ export class ZentaoClient {
    * @param type The object type ('task' or 'bug').
    * @param id The ID of the object.
    * @param comment The text of the comment to add.
+   * @param files Absolute paths of local files to attach to the comment.
    */
-  public async addComment(type: 'task' | 'bug', id: string | number, comment: string): Promise<any> {
-    const params = new URLSearchParams();
-    params.append('comment', comment);
+  public async addComment(
+    type: 'task' | 'bug',
+    id: string | number,
+    comment: string,
+    files: string[] = []
+  ): Promise<any> {
+    const params = await this.commentBody('comment', comment, files);
     return this.postClassicAction(`action-comment-${type}-${id}`, params, 'Comment added successfully');
   }
 
@@ -700,10 +776,10 @@ export class ZentaoClient {
    *
    * @param actionId The action ID of the comment to edit (see `zentao_get_comments`).
    * @param comment  The new comment text.
+   * @param files    Absolute paths of local files to add; files already attached stay.
    */
-  public async editComment(actionId: string | number, comment: string): Promise<any> {
-    const params = new URLSearchParams();
-    params.append('lastComment', comment);
+  public async editComment(actionId: string | number, comment: string, files: string[] = []): Promise<any> {
+    const params = await this.commentBody('lastComment', comment, files);
     return this.postClassicAction(`action-editComment-${actionId}`, params, 'Comment updated successfully');
   }
 

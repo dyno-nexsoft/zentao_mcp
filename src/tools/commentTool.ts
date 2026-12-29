@@ -4,6 +4,13 @@ import { ZentaoClient } from "../zentaoClient.js";
 import { renderHistoryAndComments } from "../formatters/actionFormatter.js";
 import { buildMcpResponse, mcpText } from "../utils/mcpResponse.js";
 
+/** Input shared by the tools that write a comment. */
+const attachmentsSchema = z
+  .array(z.string())
+  .max(20)
+  .optional()
+  .describe("Absolute paths of local files (images, videos, logs, ...) to attach to the comment, 20 at most");
+
 /**
  * Register the `zentao_get_comments` MCP tool on the given server.
  *
@@ -44,15 +51,16 @@ export function registerCommentTool(server: McpServer, client: ZentaoClient): vo
   server.registerTool(
     "zentao_add_comment",
     {
-      description: "Add a comment/remark to a task or a bug",
+      description: "Add a comment/remark to a task or a bug, optionally with files attached",
       inputSchema: {
         type: z.enum(["task", "bug"]).describe("Type of the object ('task' or 'bug')"),
         id: z.union([z.string(), z.number()]).describe("Task or Bug ID"),
         comment: z.string().describe("Comment content"),
+        files: attachmentsSchema,
       },
     },
-    async ({ type, id, comment }) => {
-      const result = await client.addComment(type, id, comment);
+    async ({ type, id, comment, files }) => {
+      const result = await client.addComment(type, id, comment, files);
       return mcpText(result.message);
     }
   );
@@ -61,14 +69,15 @@ export function registerCommentTool(server: McpServer, client: ZentaoClient): vo
     "zentao_edit_comment",
     {
       description:
-        "Edit an existing comment by its action ID. Use zentao_get_comments to find the comment id.",
+        "Edit an existing comment by its action ID, optionally attaching more files (those already attached stay). Use zentao_get_comments to find the comment id.",
       inputSchema: {
         actionId: z.union([z.string(), z.number()]).describe("Action ID of the comment to edit (shown as 'comment id' by zentao_get_comments)"),
         comment: z.string().describe("New comment content"),
+        files: attachmentsSchema,
       },
     },
-    async ({ actionId, comment }) => {
-      const result = await client.editComment(actionId, comment);
+    async ({ actionId, comment, files }) => {
+      const result = await client.editComment(actionId, comment, files);
       return mcpText(result.message);
     }
   );
