@@ -76,6 +76,7 @@ export function bugToMarkdown(
  * - `zentao_create_bug`           — Create a new bug under a product.
  * - `zentao_edit_bug`             — Edit an existing bug's fields.
  * - `zentao_list_tasks`           — List tasks in an execution (optionally filtered).
+ * - `zentao_list_modules`         — List the task modules of an execution (optionally filtered).
  * - `zentao_list_bugs`            — List bugs in a product (optionally filtered).
  * - `zentao_search`               — Search tasks or bugs by keyword/status/priority/severity/assignee/opened-date within a scope.
  * - `zentao_list_products`          — List the products.
