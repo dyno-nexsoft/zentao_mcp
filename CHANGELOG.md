@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.11.1] - 2026-12-29
+
+### Fixed
+- return complete lists and valid module IDs
+
+---
+
 ## [1.11.0] - 2026-12-29
 
 ### Added
